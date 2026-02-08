@@ -1,0 +1,199 @@
+---
+// ① 脳のエリア
+import { getCollection } from 'astro:content';
+
+const pageTitle = "メモ帳TEST";
+const allNotes = await getCollection('notes');
+
+const activeNotes = allNotes.filter(note => !note.data.archived);
+const archivedNotes = allNotes.filter(note => note.data.archived);
+const allTags = [...new Set(allNotes.flatMap((note) => note.data.tags))];
+---
+
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>{pageTitle}</title>
+    <style>
+      /* ② 体のデザイン（CSS） */
+      body { background-color: #f1f3f4; font-family: sans-serif; margin: 20px; color: #333; }
+      
+      /* 画像とリンクの基本設定 */
+      .content-preview img, #modalBody img {
+        max-width: 100%; height: auto; max-height: 300px;
+        border-radius: 8px; display: block; margin: 10px 0;
+      }
+      .content-preview a, #modalBody a { color: #1a73e8; text-decoration: underline; word-break: break-all; }
+
+      /* タブ切り替え */
+      .view-switch { margin-bottom: 20px; border-bottom: 2px solid #ddd; display: flex; gap: 20px; }
+      .view-btn { background: none; border: none; font-size: 1.1rem; padding: 10px; cursor: pointer; color: #666; }
+      .view-btn.active { color: #1a73e8; border-bottom: 3px solid #1a73e8; font-weight: bold; }
+
+      /* 【改善】タグ検索ボタン：幅を自動調整し、折り返しに対応 */
+      .filter-container { 
+        margin-bottom: 20px; 
+        display: flex; 
+        gap: 8px; 
+        flex-wrap: wrap; /* ボタンが多い時に自動で改行 */
+      }
+      .filter-btn { 
+        padding: 6px 16px; /* 左右の余白を確保して文字幅に合わせる */
+        width: auto;       /* 文字幅で自動調整 */
+        min-width: fit-content;
+        border-radius: 20px; 
+        background: #fff; border: 1px solid #ccc; cursor: pointer;
+        font-size: 0.9rem;
+        transition: 0.2s;
+      }
+      .filter-btn.active { background: #1a73e8; color: white; border-color: #1a73e8; }
+
+      /* カードのグリッド設定 */
+      .grid-container { 
+        display: grid; 
+        grid-template-columns: repeat(auto-fill, minmax(280px, 400px)); /* 【改善】最大幅を400pxに制限 */
+        gap: 16px; 
+      }
+			
+			/* カード自体の設定 */
+			.card { 
+				background: white; border: 1px solid #e0e0e0; border-radius: 8px; padding: 16px; 
+				cursor: pointer; transition: 0.3s;
+				max-width: 100%;
+				/* --- 縦方向の制限を追加 --- */
+				height: 350px;       /* 全てのカードの高さを統一する場合 */
+				display: flex;       /* 中身を縦に並べる */
+				flex-direction: column;
+			}
+
+			/* 本文プレビューの設定 */
+			.content-preview { 
+				white-space: pre-wrap; 
+				font-size: 0.95rem; 
+				color: #555; 
+				overflow: hidden;    /* はみ出た部分を隠す */
+				flex-grow: 1;        /* 余ったスペースを本文が占めるようにする */
+				
+				/* --- 【重要】長いテキストを「...」で省略する魔法 --- */
+				display: -webkit-box;
+				-webkit-line-clamp: 8; /* 表示したい行数を指定（例: 8行） */
+				-webkit-box-orient: vertical;
+			}
+
+      /* モーダル */
+      .modal-overlay {
+        position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+        background: rgba(0,0,0,0.6); display: none; justify-content: center; align-items: center; z-index: 100;
+      }
+      .modal-content { 
+        background: white; 
+        width: 90%; 
+        max-width: 800px; /* 【改善】モーダルの最大幅を800pxに設定 */
+        max-height: 90vh; /* 高さも画面の90%までに制限 */
+        overflow-y: auto; /* 内容が長い場合にスクロール可能に */
+        border-radius: 12px; padding: 30px; position: relative; 
+      }
+      .close-btn { position: absolute; top: 10px; right: 15px; font-size: 28px; cursor: pointer; border: none; background: none; }
+    </style>
+  </head>
+  <body>
+    <h1>{pageTitle}</h1>
+
+    <div class="view-switch">
+      <button class="view-btn active" id="btnMain">メイン</button>
+      <button class="view-btn" id="btnArchive">アーカイブ ({archivedNotes.length})</button>
+    </div>
+
+    <div class="filter-container">
+      <button class="filter-btn active" data-filter="all">すべて</button>
+      {allTags.map((tag) => (
+        <button class="filter-btn" data-filter={tag}>#{tag}</button>
+      ))}
+    </div>
+
+    <div class="grid-container" id="mainGrid">
+      {activeNotes.map(async (note) => {
+        const { Content } = await note.render();
+        return (
+          <div class="card" data-title={note.data.title} data-content={note.body} data-tags={note.data.tags.join(' ')}>
+            <h2>{note.data.title}</h2>
+            <div class="content-preview"><Content /></div>
+            <div class="tag-list" style="margin-top:10px;">
+              {note.data.tags.map(tag => <span class="tag" data-tag-click={tag}>#{tag}</span>)}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+
+    <div class="grid-container" id="archiveGrid" style="display: none;">
+      {archivedNotes.map(async (note) => {
+        const { Content } = await note.render();
+        return (
+          <div class="card" style="opacity: 0.7;" data-title={note.data.title} data-content={note.body} data-tags={note.data.tags.join(' ')}>
+            <h2>[済] {note.data.title}</h2>
+            <div class="content-preview"><Content /></div>
+            <div class="tag-list" style="margin-top:10px;">
+              {note.data.tags.map(tag => <span class="tag" data-tag-click={tag}>#{tag}</span>)}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+
+    <div id="modal" class="modal-overlay">
+      <div class="modal-content">
+        <button id="close" class="close-btn">&times;</button>
+        <h2 id="modalTitle"></h2>
+        <div id="modalBody" style="white-space: pre-wrap;"></div>
+      </div>
+    </div>
+
+    <script>
+      // JavaScriptの修正（cards変数の重複を避けるため一元管理）
+      const btnMain = document.getElementById('btnMain');
+      const btnArchive = document.getElementById('btnArchive');
+      const mainGrid = document.getElementById('mainGrid');
+      const archiveGrid = document.getElementById('archiveGrid');
+      const buttons = document.querySelectorAll('.filter-btn');
+      const allCards = document.querySelectorAll('.card');
+      const tags = document.querySelectorAll('.tag');
+      const modal = document.getElementById('modal');
+
+      function filterNotes(filterTag) {
+        buttons.forEach(btn => btn.classList.toggle('active', btn.dataset.filter === filterTag));
+        allCards.forEach(card => {
+          const cardTags = card.dataset.tags ? card.dataset.tags.split(' ') : [];
+          card.classList.toggle('hidden', filterTag !== 'all' && !cardTags.includes(filterTag));
+        });
+      }
+
+      buttons.forEach(btn => btn.addEventListener('click', () => filterNotes(btn.dataset.filter)));
+      tags.forEach(tag => tag.addEventListener('click', (e) => {
+        e.stopPropagation(); // カード自体のクリックイベント（モーダル）が発火するのを防ぐ
+        filterNotes(tag.dataset.tagClick);
+      }));
+
+      btnMain.addEventListener('click', () => {
+        btnMain.classList.add('active'); btnArchive.classList.remove('active');
+        mainGrid.style.display = 'grid'; archiveGrid.style.display = 'none';
+      });
+      btnArchive.addEventListener('click', () => {
+        btnArchive.classList.add('active'); btnMain.classList.remove('active');
+        mainGrid.style.display = 'none'; archiveGrid.style.display = 'grid';
+      });
+
+      allCards.forEach(card => {
+        card.addEventListener('click', () => {
+          document.getElementById('modalTitle').innerText = card.dataset.title;
+          document.getElementById('modalBody').innerText = card.dataset.content;
+          modal.style.display = 'flex';
+        });
+      });
+
+      document.getElementById('close').onclick = () => modal.style.display = 'none';
+      window.onclick = (e) => { if (e.target === modal) modal.style.display = 'none'; };
+    </script>
+  </body>
+</html>
